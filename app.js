@@ -141,7 +141,7 @@ function addToCart(code, delta = 1, fromScan = false) {
   if (fromScan && cart[code]) {
     say(p.name + " موجود في الفاتورة خلاص، زود الكمية من زرار +");
     navigator.vibrate?.([60, 60, 60]);
-    $("cart").scrollIntoView({ behavior: "smooth", block: "end" });
+    $("cart").scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   if (p.unit === "kg" && delta === 1) {
@@ -156,14 +156,14 @@ function addToCart(code, delta = 1, fromScan = false) {
   if (fromScan) {
     beep();
     say("اتضاف: " + p.name);
-    setTimeout(() => $("cart").scrollIntoView({ behavior: "smooth", block: "end" }), 100);
+    setTimeout(() => $("cart").scrollIntoView({ behavior: "smooth", block: "start" }), 100);
   }
 }
 const line = (i) => i.price * i.qty - (i.disc || 0);
 const subtotal = () => Object.values(cart).reduce((s, i) => s + line(i), 0);
 const total = () => r(Math.max(0, subtotal() - Number($("discount").value)));
 function renderCart() {
-  $("cart").replaceChildren(...Object.values(cart).map((i) =>
+  $("cart").replaceChildren(...Object.values(cart).reverse().map((i) =>
     row(`${i.name} × ${i.qty} = ${line(i).toFixed(2)}`,
       ["خصم", () => {
         const d = Number(prompt("قيمة الخصم على الصنف", i.disc || 0));
