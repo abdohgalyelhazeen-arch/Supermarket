@@ -20,6 +20,18 @@ const today = () => {
 };
 const say = (text) => { $("msg").textContent = text; };
 const fail = (e) => say("حصل خطأ: " + (e.code || e.message));
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.frequency.value = 1200;
+    gain.gain.value = 0.15;
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.12);
+  } catch {}
+  navigator.vibrate?.(80);
+}
 function row(text, ...buttons) {
   const div = document.createElement("div"), span = document.createElement("span");
   div.className = "item";
@@ -108,9 +120,9 @@ function renderProducts() {
   $("stockList").replaceChildren(...Object.entries(products)
     .filter(([code, p]) => (!s || code.includes(s) || p.name.toLowerCase().includes(s)) && (!lowOnly || p.stock <= 5))
     .map(([code, p]) => {
-    const buttons = isAdmin ? [["تعديل", () => edit(code)], ["حذف", () => {
+    const buttons = [["تعديل", () => edit(code)], ["حذف", () => {
       if (confirm("تحذف " + p.name + "؟")) deleteDoc(doc(db, "products", code)).catch(fail);
-    }]] : [];
+    }]];
     const r = row(`${p.name} | ${p.price.toFixed(2)} | الكمية: ${p.stock}`, ...buttons);
     if (p.stock <= 5) r.classList.add("low");
     return r;
@@ -123,9 +135,15 @@ $("lowOnly").onclick = () => {
   renderProducts();
 };
 
-function addToCart(code, delta = 1) {
+function addToCart(code, delta = 1, fromScan = false) {
   const p = products[code];
   if (!p) return say("المنتج مش مسجل: " + code);
+  if (fromScan && cart[code]) {
+    say(p.name + " موجود في الفاتورة خلاص، زود الكمية من زرار +");
+    navigator.vibrate?.([60, 60, 60]);
+    $("cart").scrollIntoView({ behavior: "smooth", block: "end" });
+    return;
+  }
   if (p.unit === "kg" && delta === 1) {
     delta = Number(prompt("الوزن بالكيلو لـ " + p.name + " (مثال 0.25)"));
     if (!(delta > 0)) return;
@@ -135,6 +153,11 @@ function addToCart(code, delta = 1) {
   if (qty <= 0) delete cart[code];
   else cart[code] = { ...cart[code], code, name: p.name, price: p.price, cost: p.cost ?? null, qty };
   renderCart();
+  if (fromScan) {
+    beep();
+    say("اتضاف: " + p.name);
+    setTimeout(() => $("cart").scrollIntoView({ behavior: "smooth", block: "end" }), 100);
+  }
 }
 const line = (i) => i.price * i.qty - (i.disc || 0);
 const subtotal = () => Object.values(cart).reduce((s, i) => s + line(i), 0);
@@ -166,7 +189,7 @@ function printSale(s) {
 $("print").onclick = () => printSale(lastSale);
 $("scan").onsubmit = (e) => {
   e.preventDefault();
-  addToCart($("code").value.trim());
+  addToCart($("code").value.trim(), 1, true);
   $("code").value = "";
 };
 
@@ -209,7 +232,6 @@ $("product").onsubmit = (e) => {
   const code = $("pCode").value.trim();
   if (!code || code.includes("/")) return say("باركود غير صالح");
   const old = products[code], isEdit = editing?.code === code;
-  if (old && !isAdmin) return say("المنتج موجود، التعديل للمدير بس");
   if (old && !isEdit && !confirm(`الباركود ده متسجل باسم "${old.name}". تكتب فوقه؟`)) return;
   const stock = Number($("pStock").value);
   setDoc(doc(db, "products", code), {
@@ -292,9 +314,7 @@ for (const button of document.querySelectorAll(".cam")) {
       const now = Date.now(), same = text === last && now - at < 1500;
       last = text; at = now;
       if (same) return;
-      say(products[text] ? "اتمسح: " + products[text].name : "");
-      addToCart(text);
-      navigator.vibrate?.(80);
+      addToCart(text, 1, true);
     }).catch(() => { camera = null; say("الكاميرا مش راضية تفتح، اسمح بالصلاحية"); });
   };
 }
@@ -319,8 +339,7 @@ $("photo").onchange = async () => {
   try {
     const text = await new Html5Qrcode("photoReader").scanFile(file, false);
     if (photoTarget === "code") {
-      say(products[text] ? "اتمسح: " + products[text].name : "");
-      addToCart(text);
+      addToCart(text, 1, true);
     } else {
       $("pCode").value = editing ? editing.code : text;
       say("اتقرا الباركود: " + text);
