@@ -386,6 +386,11 @@ function renderClose() {
     ...(done ? ["✅ اليوم اتقفل: " + report(done)] : [])].map((t) => row(t)));
   $("expected").textContent = "المفروض في الدرج: " + d.expected.toFixed(2);
   $("closing").hidden = !!done;
+  const from = Number(localStorage.getItem("cleared_" + me));
+  $("myBills").replaceChildren(...mine.filter((s) => s.at > from).sort((a, b) => b.at - a.at).map((s) => {
+    const text = `${new Date(s.at).toLocaleTimeString("ar-EG")} | ${s.total.toFixed(2)} | ${s.items.map((i) => `${i.name}×${i.qty}`).join("، ")}${myReturns.has(s.id) ? " (مرتجعة)" : ""}`;
+    return row(text, ["طباعة", () => printSale(s)]);
+  }));
   $("closingList").replaceChildren(...closings.slice(0, 40).map((c) => row(report(c))));
 }
 $("float").oninput = renderClose;
@@ -398,4 +403,9 @@ $("closing").onsubmit = (e) => {
   }).catch(fail);
   e.target.reset();
   say(navigator.onLine ? "✅ التقرير اتبعت للمدير" : "التقرير هيتبعت لما النت يرجع");
+};
+$("clearList").onclick = () => {
+  if (!confirm("تمسح السجل من الشاشة؟ الفواتير هتفضل محفوظة عند المدير")) return;
+  localStorage.setItem("cleared_" + auth.currentUser.email, Date.now());
+  renderClose();
 };
