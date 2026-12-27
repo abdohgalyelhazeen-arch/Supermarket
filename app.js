@@ -214,6 +214,15 @@ $("checkout").onclick = () => {
   renderCart();
   say(navigator.onLine ? "✅ اتسجلت الفاتورة" : "✅ اتحفظت على الجهاز وهتترفع لما النت يرجع");
 };
+$("cancelSale").onclick = () => {
+  if (!Object.keys(cart).length) return say("الفاتورة فاضية أصلاً");
+  if (!confirm("تلغي الفاتورة دي خالص؟ مش هتتسجل في المبيعات ولا الأرباح")) return;
+  cart = {};
+  $("paid").value = $("discount").value = $("customer").value = "";
+  $("isCredit").checked = false;
+  renderCart();
+  say("❌ اتلغت الفاتورة");
+};
 
 function edit(code) {
   const p = products[code];
