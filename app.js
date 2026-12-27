@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, increment, query, where } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, increment, query, where, getDocsFromServer } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyD8GYaXKE0-ZjTv_-Ex23dJET0h_ShlcX0",
@@ -254,7 +254,7 @@ function renderBills() {
     .map(([n, q], i) => `الأكثر مبيعاً ${i + 1}: ${n} (${q})`);
   $("summary").replaceChildren(
     ...[`مبيعات اليوم: ${sum(todays)}`, `مبيعات الشهر: ${sum(valid)}`, `ربح الشهر: ${profit}`, `مصروفات الشهر: ${spent.toFixed(2)}`, `صافي الربح: ${net}`, ...sellers, ...best].map((t) => row(t)), ...drawer);
-  $("billList").replaceChildren(...sales.map((s) => {
+  $("billList").replaceChildren(...sales.filter((s) => s.at > Number(localStorage.getItem("cleared_admin"))).map((s) => {
     const names = s.items.map((i) => `${i.name}×${i.qty}`).join("، ");
     const text = `${s.date} ${new Date(s.at).toLocaleTimeString("ar-EG")} | ${s.seller.split("@")[0]} | ${s.total.toFixed(2)} | ${names}`;
     return returned.has(s.id) ? row(text + " (مرتجعة)") : row(text, ["طباعة", () => printSale(s)], ["مرتجع", () => giveBack(s)]);
@@ -408,4 +408,36 @@ $("clearList").onclick = () => {
   if (!confirm("تمسح السجل من الشاشة؟ الفواتير هتفضل محفوظة عند المدير")) return;
   localStorage.setItem("cleared_" + auth.currentUser.email, Date.now());
   renderClose();
+};
+$("clearBills").onclick = () => {
+  if (!confirm("تمسح السجل من الشاشة؟ الفواتير والأرباح هتفضل محفوظة")) return;
+  localStorage.setItem("cleared_admin", Date.now());
+  renderBills();
+};
+$("showBills").onclick = () => {
+  localStorage.removeItem("cleared_admin");
+  renderBills();
+};
+$("wipeBills").onclick = async () => {
+  if (!navigator.onLine) return say("لازم النت يكون شغال");
+  try {
+    const all = await getDocsFromServer(collection(db, "sales"));
+    if (all.empty) return say("مفيش فواتير");
+    const rows = all.docs.map((d) => d.data()).map((s) =>
+      [s.date, new Date(s.at).toLocaleTimeString("ar-EG"), s.seller, s.total, s.discount || 0, s.customer || "", s.items.map((i) => `${i.name}×${i.qty}`).join(" + ")]
+        .map((v) => `"${String(v).replaceAll('"', '""')}"`).join(","));
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeffالتاريخ,الوقت,البائع,الإجمالي,الخصم,الزبون,الأصناف\n" + rows.join("\n")], { type: "text/csv" }));
+    link.download = "فواتير-" + today() + ".csv";
+    link.click();
+    if (prompt(`هيتمسح ${all.size} فاتورة ومش هترجع. اتأكد إن ملف النسخة نزل، واكتب: مسح`) !== "مسح") return say("ما اتمسحش حاجة");
+    const returns = await getDocsFromServer(collection(db, "returns"));
+    const refs = [...all.docs, ...returns.docs].map((d) => d.ref);
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+    say("✅ اتمسح سجل الفواتير");
+  } catch (e) { fail(e); }
 };
