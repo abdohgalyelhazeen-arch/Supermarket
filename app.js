@@ -11,7 +11,8 @@ const app = initializeApp({
 const auth = getAuth(app), db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const DOMAIN = "@abuqumair.com";
 const $ = (id) => document.getElementById(id);
-let products = {}, sales = [], returned = new Set(), cart = {}, isAdmin = false, camera = null, editing = null, lowOnly = false, lastSale = null, stopSales = null;
+let products = {}, sales = [], returned = new Set(), cart = {}, isAdmin = false, camera = null, editing = null, lowOnly = false, lastSale = null, stopSales = null, debts = [], expenses = [], purchases = [];
+const r = (n) => Math.round(n * 1000) / 1000;
 
 const today = () => {
   const d = new Date();
@@ -54,6 +55,9 @@ onAuthStateChanged(auth, (user) => {
     renderProducts();
   }, fail);
   if (!isAdmin) return;
+  for (const [name, set] of [["debts", (v) => { debts = v; renderDebts(); }], ["expenses", (v) => { expenses = v; renderMoney(); }], ["purchases", (v) => { purchases = v; renderMoney(); }]]) {
+    onSnapshot(collection(db, name), (snap) => { set(snap.docs.map((d) => d.data()).sort((a, b) => b.at - a.at)); renderBills(); }, fail);
+  }
   $("month").value = today().slice(0, 7);
   loadMonth();
   onSnapshot(collection(db, "returns"), (snap) => {
@@ -108,16 +112,26 @@ $("lowOnly").onclick = () => {
 function addToCart(code, delta = 1) {
   const p = products[code];
   if (!p) return say("المنتج مش مسجل: " + code);
-  const qty = (cart[code]?.qty || 0) + delta;
+  if (p.unit === "kg" && delta === 1) {
+    delta = Number(prompt("الوزن بالكيلو لـ " + p.name + " (مثال 0.25)"));
+    if (!(delta > 0)) return;
+  } else if (p.unit === "kg") delta = -Infinity;
+  const qty = r((cart[code]?.qty || 0) + delta);
   if (qty > p.stock) return say("المخزون مش كفاية");
   if (qty <= 0) delete cart[code];
-  else cart[code] = { code, name: p.name, price: p.price, cost: p.cost ?? null, qty };
+  else cart[code] = { ...cart[code], code, name: p.name, price: p.price, cost: p.cost ?? null, qty };
   renderCart();
 }
-const total = () => Object.values(cart).reduce((s, i) => s + i.price * i.qty, 0);
+const line = (i) => i.price * i.qty - (i.disc || 0);
+const subtotal = () => Object.values(cart).reduce((s, i) => s + line(i), 0);
+const total = () => r(Math.max(0, subtotal() - Number($("discount").value)));
 function renderCart() {
   $("cart").replaceChildren(...Object.values(cart).map((i) =>
-    row(`${i.name} × ${i.qty} = ${(i.price * i.qty).toFixed(2)}`,
+    row(`${i.name} × ${i.qty} = ${line(i).toFixed(2)}`,
+      ["خصم", () => {
+        const d = Number(prompt("قيمة الخصم على الصنف", i.disc || 0));
+        if (d >= 0 && d <= i.price * i.qty) { i.disc = d; renderCart(); }
+      }],
       ["+", () => addToCart(i.code)], ["-", () => addToCart(i.code, -1)])));
   $("total").textContent = total().toFixed(2);
   renderChange();
@@ -127,9 +141,11 @@ function renderChange() {
   $("change").textContent = !$("paid").value ? "" : diff >= 0 ? "الباقي للزبون: " + diff.toFixed(2) : "لسه ناقص: " + (-diff).toFixed(2);
 }
 $("paid").oninput = renderChange;
+$("discount").oninput = renderCart;
 function printSale(s) {
   $("receipt").textContent = ["هايبر أبو قمير", new Date(s.at).toLocaleString("ar-EG"), "------------",
-    ...s.items.map((i) => `${i.name} × ${i.qty} = ${(i.price * i.qty).toFixed(2)}`),
+    ...s.items.map((i) => `${i.name} × ${i.qty} = ${line(i).toFixed(2)}`),
+    ...(s.discount ? ["خصم: " + s.discount.toFixed(2)] : []), ...(s.owed ? [`آجل على ${s.customer}: ${s.owed.toFixed(2)}`] : []),
     "------------", "الإجمالي: " + s.total.toFixed(2), "شكراً لزيارتكم"].join("\n");
   window.print();
 }
@@ -143,15 +159,20 @@ $("scan").onsubmit = (e) => {
 $("checkout").onclick = () => {
   const items = Object.values(cart);
   if (!items.length) return say("الفاتورة فاضية");
+  const customer = $("customer").value.trim(), credit = $("isCredit").checked;
+  if (credit && !customer) return say("اكتب اسم الزبون");
+  const owed = credit ? r(Math.max(0, total() - Number($("paid").value))) : 0;
   const batch = writeBatch(db);
-  lastSale = { items, total: total(), date: today(), at: Date.now(), seller: auth.currentUser.email };
+  if (owed) batch.set(doc(collection(db, "debts")), { name: customer, amount: owed, at: Date.now(), by: auth.currentUser.email });
+  lastSale = { items, total: total(), discount: Number($("discount").value), customer, owed, date: today(), at: Date.now(), seller: auth.currentUser.email };
   batch.set(doc(collection(db, "sales")), lastSale);
   for (const i of items) {
     if (products[i.code]) batch.update(doc(db, "products", i.code), { stock: increment(-i.qty) });
   }
   batch.commit().catch(fail);
   cart = {};
-  $("paid").value = "";
+  $("paid").value = $("discount").value = $("customer").value = "";
+  $("isCredit").checked = false;
   $("print").hidden = false;
   renderCart();
   say(navigator.onLine ? "✅ اتسجلت الفاتورة" : "✅ اتحفظت على الجهاز وهتترفع لما النت يرجع");
@@ -164,6 +185,7 @@ function edit(code) {
   $("pCode").readOnly = true;
   $("pCode").value = code;
   $("pName").value = p.name;
+  $("pUnit").value = p.unit || "";
   $("pPrice").value = p.price;
   $("pCost").value = p.cost ?? "";
   $("pStock").value = p.stock;
@@ -178,6 +200,7 @@ $("product").onsubmit = (e) => {
   const stock = Number($("pStock").value);
   setDoc(doc(db, "products", code), {
     name: $("pName").value.trim(),
+    unit: $("pUnit").value,
     price: Number($("pPrice").value),
     cost: $("pCost").value === "" ? null : Number($("pCost").value),
     stock: isEdit ? increment(stock - editing.stock) : stock
@@ -198,7 +221,17 @@ function renderBills() {
   const todays = valid.filter((s) => s.date === today());
   const lines = valid.flatMap((s) => s.items);
   const profit = lines.some((i) => i.cost === null) ? "ناقص سعر شراء"
-    : lines.reduce((a, i) => a + (i.price - i.cost) * i.qty, 0).toFixed(2);
+    : r(lines.reduce((a, i) => a + line(i) - i.cost * i.qty, 0) - valid.reduce((a, s) => a + (s.discount || 0), 0));
+  const month = $("month").value;
+  const spent = expenses.filter((e) => e.date.startsWith(month)).reduce((a, e) => a + e.amount, 0);
+  const net = typeof profit === "string" ? profit : (profit - spent).toFixed(2);
+  const by = {};
+  for (const s of todays) by[s.seller] = (by[s.seller] || 0) + s.total - (s.owed || 0);
+  for (const d of debts) if (d.amount < 0 && !d.back && new Date(d.at).toDateString() === new Date().toDateString()) by[d.by] = (by[d.by] || 0) - d.amount;
+  const drawer = Object.entries(by).map(([n, v]) => row(`درج ${n.split("@")[0]}: المفروض ${v.toFixed(2)}`, ["تقفيل", () => {
+    const got = prompt("الفلوس الموجودة في الدرج");
+    if (got) say(`${n.split("@")[0]}: الفرق ${(Number(got) - v).toFixed(2)} (بالسالب يعني عجز)`);
+  }]));
   const sellers = [...new Set(todays.map((s) => s.seller))]
     .map((n) => `${n.split("@")[0]}: ${sum(todays.filter((s) => s.seller === n))}`);
   const qty = {};
@@ -206,7 +239,7 @@ function renderBills() {
   const best = Object.entries(qty).sort((a, b) => b[1] - a[1]).slice(0, 5)
     .map(([n, q], i) => `الأكثر مبيعاً ${i + 1}: ${n} (${q})`);
   $("summary").replaceChildren(
-    ...[`مبيعات اليوم: ${sum(todays)}`, `مبيعات الشهر: ${sum(valid)}`, `ربح الشهر: ${profit}`, ...sellers, ...best].map((t) => row(t)));
+    ...[`مبيعات اليوم: ${sum(todays)}`, `مبيعات الشهر: ${sum(valid)}`, `ربح الشهر: ${profit}`, `مصروفات الشهر: ${spent.toFixed(2)}`, `صافي الربح: ${net}`, ...sellers, ...best].map((t) => row(t)), ...drawer);
   $("billList").replaceChildren(...sales.map((s) => {
     const names = s.items.map((i) => `${i.name}×${i.qty}`).join("، ");
     const text = `${s.date} ${new Date(s.at).toLocaleTimeString("ar-EG")} | ${s.seller.split("@")[0]} | ${s.total.toFixed(2)} | ${names}`;
@@ -217,6 +250,7 @@ function giveBack(sale) {
   if (!confirm("ترجّع الفاتورة كلها؟")) return;
   const batch = writeBatch(db);
   batch.set(doc(db, "returns", sale.id), { at: Date.now() });
+  if (sale.owed) batch.set(doc(collection(db, "debts")), { name: sale.customer, amount: -sale.owed, back: true, at: Date.now(), by: auth.currentUser.email });
   for (const i of sale.items) {
     if (products[i.code]) batch.update(doc(db, "products", i.code), { stock: increment(i.qty) });
   }
@@ -289,3 +323,37 @@ $("eye").onclick = () => {
   $("eye").textContent = hidden ? "🙈" : "👁️";
   $("eye").setAttribute("aria-label", hidden ? "إخفاء كلمة السر" : "إظهار كلمة السر");
 };
+
+function renderDebts() {
+  const sums = {};
+  for (const d of debts) sums[d.name] = r((sums[d.name] || 0) + d.amount);
+  $("debtList").replaceChildren(...Object.entries(sums).filter(([, v]) => v !== 0).map(([name, v]) =>
+    row(`${name}: عليه ${v.toFixed(2)}`, ["دفع", () => {
+      const paid = Number(prompt("دفع كام؟"));
+      if (paid > 0) setDoc(doc(collection(db, "debts")), { name, amount: -paid, at: Date.now(), by: auth.currentUser.email }).catch(fail);
+    }])));
+}
+function renderMoney() {
+  $("moneyList").replaceChildren(
+    ...expenses.slice(0, 20).map((e) => row(`${e.date} | ${e.title}: ${e.amount}`)),
+    ...purchases.slice(0, 20).map((p) => row(`${p.date} | ${p.supplier}: ${p.name} × ${p.qty} = ${r(p.qty * p.cost)}`)));
+}
+$("expense").onsubmit = (e) => {
+  e.preventDefault();
+  setDoc(doc(collection(db, "expenses")), { title: $("eTitle").value.trim(), amount: Number($("eAmount").value), date: today(), at: Date.now() }).catch(fail);
+  e.target.reset();
+  say("✅ اتسجل المصروف");
+};
+$("purchase").onsubmit = (e) => {
+  e.preventDefault();
+  const code = $("bCode").value.trim(), p = products[code];
+  if (!p) return say("سجل المنتج الأول من إضافة منتج");
+  const qty = Number($("bQty").value), cost = Number($("bCost").value);
+  const batch = writeBatch(db);
+  batch.set(doc(collection(db, "purchases")), { supplier: $("bSupplier").value.trim(), code, name: p.name, qty, cost, date: today(), at: Date.now() });
+  batch.update(doc(db, "products", code), { stock: increment(qty), cost });
+  batch.commit().catch(fail);
+  e.target.reset();
+  say("✅ اتسجلت المشتريات");
+};
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

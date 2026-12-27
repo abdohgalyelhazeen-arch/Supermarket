@@ -26,3 +26,5 @@ header button,.item button{width:auto;min-width:46px}
 #login{text-align:center;margin-top:8vh}
 #login h1{color:#0f5132;font-size:1.6rem;margin:4px 0}
 #eye{width:54px;flex:none}
+select{width:100%;min-height:46px;margin:4px 0;border-radius:10px}
+#isCredit{width:auto;min-height:0}
