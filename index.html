@@ -31,6 +31,7 @@
     <button data-tab="sell">البيع</button>
     <button data-tab="stock">المخزون</button>
     <button data-tab="add">إضافة منتج</button>
+    <button data-tab="close">تقفيل يومي</button>
     <button data-tab="credit" class="admin">الآجل</button>
     <button data-tab="money" class="admin">مصروفات ومشتريات</button>
     <button data-tab="bills" class="admin">الفواتير والأرباح</button>
@@ -74,6 +75,15 @@
     </form>
   </section>
 
+  <section id="close" class="card">
+    <div id="mySales"></div>
+    <form id="closing">
+      <input id="float" type="number" step="any" min="0" placeholder="الفلوس اللي استلمتها أول اليوم">
+      <h3 id="expected"></h3>
+      <input id="counted" type="number" step="any" min="0" placeholder="الفلوس اللي في الدرج دلوقتي" required>
+      <button>تقفيل اليوم وإرسال التقرير</button>
+    </form>
+  </section>
   <section id="credit" class="card admin"><div id="debtList"></div></section>
   <section id="money" class="card admin">
     <h3>مصروف جديد</h3>
@@ -85,6 +95,7 @@
 
   <section id="bills" class="card admin">
     <input id="month" type="month"><div id="summary"></div>
+    <h3>تقارير تقفيل الموظفين</h3><div id="closingList"></div>
     <div id="billList"></div>
   </section>
 </main>

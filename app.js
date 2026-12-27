@@ -11,7 +11,7 @@ const app = initializeApp({
 const auth = getAuth(app), db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const DOMAIN = "@abuqumair.com";
 const $ = (id) => document.getElementById(id);
-let products = {}, sales = [], returned = new Set(), cart = {}, isAdmin = false, camera = null, editing = null, lowOnly = false, lastSale = null, stopSales = null, debts = [], expenses = [], purchases = [];
+let products = {}, sales = [], returned = new Set(), cart = {}, isAdmin = false, camera = null, editing = null, lowOnly = false, lastSale = null, stopSales = null, debts = [], expenses = [], purchases = [], mine = [], myReturns = new Set(), closings = [];
 const r = (n) => Math.round(n * 1000) / 1000;
 
 const today = () => {
@@ -53,6 +53,20 @@ onAuthStateChanged(auth, (user) => {
   onSnapshot(collection(db, "products"), (snap) => {
     products = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
     renderProducts();
+  }, fail);
+  const me = user.email;
+  onSnapshot(query(collection(db, "sales"), where("seller", "==", me), where("date", "==", today())), (snap) => {
+    mine = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderClose();
+  }, fail);
+  onSnapshot(collection(db, "returns"), (snap) => {
+    myReturns = new Set(snap.docs.map((d) => d.id));
+    renderClose();
+  }, fail);
+  const reports = collection(db, "closings");
+  onSnapshot(isAdmin ? reports : query(reports, where("by", "==", me)), (snap) => {
+    closings = snap.docs.map((d) => d.data()).sort((a, b) => b.at - a.at);
+    renderClose();
   }, fail);
   if (!isAdmin) return;
   for (const [name, set] of [["debts", (v) => { debts = v; renderDebts(); }], ["expenses", (v) => { expenses = v; renderMoney(); }], ["purchases", (v) => { purchases = v; renderMoney(); }]]) {
@@ -357,3 +371,31 @@ $("purchase").onsubmit = (e) => {
   say("✅ اتسجلت المشتريات");
 };
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+
+const report = (c) => `${c.date} | ${c.by.split("@")[0]} | فواتير: ${c.count} | مبيعات: ${c.total.toFixed(2)} | المفروض: ${c.expected.toFixed(2)} | الموجود: ${c.got.toFixed(2)} | ${c.diff < 0 ? "عجز" : "زيادة"}: ${Math.abs(c.diff).toFixed(2)}`;
+function myDay() {
+  const list = mine.filter((s) => !myReturns.has(s.id));
+  const total = r(list.reduce((a, s) => a + s.total, 0));
+  const owed = r(list.reduce((a, s) => a + (s.owed || 0), 0));
+  return { count: list.length, total, owed, expected: r(Number($("float").value) + total - owed) };
+}
+function renderClose() {
+  const d = myDay(), me = auth.currentUser.email;
+  const done = closings.find((c) => c.by === me && c.date === today());
+  $("mySales").replaceChildren(...[`عدد الفواتير: ${d.count}`, `بعت النهارده بـ: ${d.total.toFixed(2)}`, `منهم آجل: ${d.owed.toFixed(2)}`,
+    ...(done ? ["✅ اليوم اتقفل: " + report(done)] : [])].map((t) => row(t)));
+  $("expected").textContent = "المفروض في الدرج: " + d.expected.toFixed(2);
+  $("closing").hidden = !!done;
+  $("closingList").replaceChildren(...closings.slice(0, 40).map((c) => row(report(c))));
+}
+$("float").oninput = renderClose;
+$("closing").onsubmit = (e) => {
+  e.preventDefault();
+  if (!confirm("تقفّل اليوم؟ مش هتقدر تعدّل التقرير بعدها")) return;
+  const d = myDay(), me = auth.currentUser.email, got = Number($("counted").value);
+  setDoc(doc(db, "closings", today() + "_" + me), {
+    by: me, date: today(), at: Date.now(), count: d.count, total: d.total, expected: d.expected, got, diff: r(got - d.expected)
+  }).catch(fail);
+  e.target.reset();
+  say(navigator.onLine ? "✅ التقرير اتبعت للمدير" : "التقرير هيتبعت لما النت يرجع");
+};
