@@ -1,5 +1,5 @@
 const HOSTS = [location.host, "www.gstatic.com", "cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
-const FILES = ["./", "style.css", "app.js", "icon.png", "manifest.json",
+const FILES = ["./", "style.css", "app.js?v=2", "icon.png", "manifest.json",
   "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js",
   ...["app", "auth", "firestore"].map((n) => `https://www.gstatic.com/firebasejs/13.5.1/firebase-${n}.js`)];
 self.addEventListener("install", (e) => {

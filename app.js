@@ -370,7 +370,6 @@ $("purchase").onsubmit = (e) => {
   e.target.reset();
   say("✅ اتسجلت المشتريات");
 };
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 const report = (c) => `${c.date} | ${c.by.split("@")[0]} | فواتير: ${c.count} | مبيعات: ${c.total.toFixed(2)} | المفروض: ${c.expected.toFixed(2)} | الموجود: ${c.got.toFixed(2)} | ${c.diff < 0 ? "عجز" : "زيادة"}: ${Math.abs(c.diff).toFixed(2)}`;
 function myDay() {
@@ -442,29 +441,52 @@ $("wipeBills").onclick = async () => {
   } catch (e) { fail(e); }
 };
 $("exportBtn").onclick = () => {
+  const list = Object.entries(products);
+  if (!list.length) return say("مفيش منتجات");
+  const cell = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+  const rows = list.map(([code, p]) => [code, p.name, p.unit, p.price, p.cost, p.stock].map(cell).join(","));
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(products)], { type: "application/json" }));
-  link.download = "منتجات-" + today() + ".json";
+  link.href = URL.createObjectURL(new Blob(["\ufeffالباركود,الاسم,الوحدة,سعر البيع,سعر الشراء,الكمية\n" + rows.join("\n")], { type: "text/csv" }));
+  link.download = "products-" + today() + ".csv";
+  document.body.append(link);
   link.click();
+  link.remove();
+  say(`بيتنزل ملف فيه ${list.length} منتج، دوّر عليه في التنزيلات`);
 };
+function parseCsv(text) {
+  const sep = text.split("\n")[0].includes(";") ? ";" : ",";
+  const rows = [[""]];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], row = rows[rows.length - 1];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { row[row.length - 1] += c; i++; }
+      else if (c === '"') quoted = false;
+      else row[row.length - 1] += c;
+    } else if (c === '"') quoted = true;
+    else if (c === sep) row.push("");
+    else if (c === "\n") rows.push([""]);
+    else if (c !== "\r") row[row.length - 1] += c;
+  }
+  return rows.slice(1).filter((row) => row.length >= 6);
+}
 $("importBtn").onclick = () => $("importFile").click();
 $("importFile").onchange = async () => {
   const file = $("importFile").files[0];
   if (!file) return;
-  try {
-    const all = Object.entries(JSON.parse(await file.text()));
-    const fresh = all.filter(([code, p]) => !products[code] && !code.includes("/") && typeof p.name === "string" && p.price >= 0 && p.stock >= 0);
-    if (!fresh.length) say(`الملف فيه ${all.length} منتج، ومفيش جديد يتضاف`);
-    else if (confirm(`هيتضاف ${fresh.length} منتج:\n${fresh.slice(0, 10).map(([code, p]) => code + " - " + p.name).join("\n")}`)) {
-      for (let i = 0; i < fresh.length; i += 400) {
-        const batch = writeBatch(db);
-        fresh.slice(i, i + 400).forEach(([code, p]) => batch.set(doc(db, "products", code), {
-          name: p.name, unit: p.unit || "", price: Number(p.price), cost: p.cost ?? null, stock: Number(p.stock)
-        }));
-        batch.commit().catch(fail);
-      }
-      say("✅ اتضاف " + fresh.length + " منتج");
-    }
-  } catch { say("الملف ده مش ملف منتجات سليم"); }
+  const all = parseCsv(await file.text());
+  const fresh = all.map((row) => row.map((v) => v.trim())).filter(([code, name, , price, , stock]) =>
+    code && !code.includes("/") && !/e\+/i.test(code) && !products[code] && name && price !== "" && Number(price) >= 0 && Number(stock) >= 0);
   $("importFile").value = "";
+  if (!fresh.length) return say(`الملف فيه ${all.length} منتج، ومفيش جديد سليم يتضاف`);
+  if (!confirm(`هيتضاف ${fresh.length} منتج:\n${fresh.slice(0, 10).map((row) => row[0] + " - " + row[1]).join("\n")}`)) return;
+  for (let i = 0; i < fresh.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const [code, name, unit, price, cost, stock] of fresh.slice(i, i + 400)) {
+      batch.set(doc(db, "products", code), { name, unit, price: Number(price), cost: cost === "" ? null : Number(cost), stock: Number(stock) });
+    }
+    batch.commit().catch(fail);
+  }
+  say("✅ اتضاف " + fresh.length + " منتج");
 };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
