@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>هايبر أبو قمير</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#0b1120">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+<form id="login" class="card" hidden>
+  <h2>تسجيل الدخول</h2>
+  <input id="user" placeholder="اسم المستخدم" autocapitalize="none" required>
+  <input id="pass" type="password" placeholder="كلمة السر" required>
+  <button>دخول</button>
+  <p id="loginErr"></p>
+</form>
+
+<main id="app" hidden>
+  <header><b id="who"></b><button id="logout">خروج</button></header>
+  <nav>
+    <button data-tab="sell">البيع</button>
+    <button data-tab="stock">المخزون</button>
+    <button data-tab="add">إضافة منتج</button>
+    <button data-tab="bills" class="admin">الفواتير والأرباح</button>
+  </nav>
+  <p id="msg"></p>
+  <div id="camera"></div>
+
+  <section id="sell" class="card">
+    <form id="scan"><input id="code" placeholder="الباركود" required><button>إضافة</button></form>
+    <button class="cam" data-target="code">📷 مسح بالكاميرا</button>
+    <input id="search" placeholder="ابحث باسم المنتج">
+    <div id="results"></div>
+    <h3>الفاتورة</h3>
+    <div id="cart"></div>
+    <h3>الإجمالي: <span id="total">0.00</span></h3>
+    <button id="checkout">✅ إتمام البيع</button>
+  </section>
+
+  <section id="stock" class="card"><div id="stockList"></div></section>
+
+  <section id="add" class="card">
+    <form id="product">
+      <input id="pCode" placeholder="الباركود" required>
+      <button type="button" class="cam" data-target="pCode">📷 مسح</button>
+      <input id="pName" placeholder="اسم المنتج" required>
+      <input id="pPrice" type="number" step="0.01" min="0" placeholder="سعر البيع" required>
+      <input id="pCost" type="number" step="0.01" min="0" placeholder="سعر الشراء">
+      <input id="pStock" type="number" min="0" placeholder="الكمية" required>
+      <button>حفظ</button>
+    </form>
+  </section>
+
+  <section id="bills" class="card admin">
+    <div id="summary"></div>
+    <div id="billList"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
