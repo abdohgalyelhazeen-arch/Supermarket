@@ -441,3 +441,30 @@ $("wipeBills").onclick = async () => {
     say("✅ اتمسح سجل الفواتير");
   } catch (e) { fail(e); }
 };
+$("exportBtn").onclick = () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(products)], { type: "application/json" }));
+  link.download = "منتجات-" + today() + ".json";
+  link.click();
+};
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = async () => {
+  const file = $("importFile").files[0];
+  if (!file) return;
+  try {
+    const all = Object.entries(JSON.parse(await file.text()));
+    const fresh = all.filter(([code, p]) => !products[code] && !code.includes("/") && typeof p.name === "string" && p.price >= 0 && p.stock >= 0);
+    if (!fresh.length) say(`الملف فيه ${all.length} منتج، ومفيش جديد يتضاف`);
+    else if (confirm(`هيتضاف ${fresh.length} منتج:\n${fresh.slice(0, 10).map(([code, p]) => code + " - " + p.name).join("\n")}`)) {
+      for (let i = 0; i < fresh.length; i += 400) {
+        const batch = writeBatch(db);
+        fresh.slice(i, i + 400).forEach(([code, p]) => batch.set(doc(db, "products", code), {
+          name: p.name, unit: p.unit || "", price: Number(p.price), cost: p.cost ?? null, stock: Number(p.stock)
+        }));
+        batch.commit().catch(fail);
+      }
+      say("✅ اتضاف " + fresh.length + " منتج");
+    }
+  } catch { say("الملف ده مش ملف منتجات سليم"); }
+  $("importFile").value = "";
+};
