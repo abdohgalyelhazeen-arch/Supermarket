@@ -45,7 +45,7 @@ onAuthStateChanged(auth, (user) => {
   $("login").hidden = !!user;
   $("app").hidden = !user;
   if (!user) return;
-  isAdmin = user.email === "admin" + DOMAIN;
+  isAdmin = ["admin" + DOMAIN, "admin2" + DOMAIN].includes(user.email);
   document.body.classList.toggle("is-admin", isAdmin);
   $("who").textContent = user.email.split("@")[0];
   show("sell");
