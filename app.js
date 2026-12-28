@@ -53,7 +53,19 @@ $("login").onsubmit = (e) => {
 };
 $("logout").onclick = () => signOut(auth).then(() => location.reload());
 
-onAuthStateChanged(auth, (user) => {
+onAuthStateChanged(auth, async (user) => {
+  if (user && navigator.onLine) {
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+    } catch (e) {
+      if (["auth/user-not-found", "auth/user-disabled", "auth/invalid-user-token", "auth/user-token-expired"].includes(e.code)) {
+        await signOut(auth).catch(() => {});
+        $("loginErr").textContent = "الحساب ده اتمسح، مش هتعرف تدخل بيه تاني.";
+        return;
+      }
+    }
+  }
   $("login").hidden = !!user;
   $("app").hidden = !user;
   if (!user) return;
